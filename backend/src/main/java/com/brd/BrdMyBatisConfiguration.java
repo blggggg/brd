@@ -4,6 +4,7 @@ import javax.sql.DataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
+import com.brd.walmart.WalmartCutoffMapper;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +20,7 @@ class BrdMyBatisConfiguration {
         result.getConfiguration().addMapper(TaskMapper.class);
         result.getConfiguration().addMapper(CompanyMapper.class);
         result.getConfiguration().addMapper(MiscSetupMapper.class);
+        result.getConfiguration().addMapper(WalmartCutoffMapper.class);
         return result;
     }
 
@@ -45,5 +47,10 @@ class BrdMyBatisConfiguration {
     @Bean
     MiscSetupMapper miscSetupMapper(@Qualifier("brdSqlSessionTemplate") SqlSessionTemplate template) {
         return template.getMapper(MiscSetupMapper.class);
+    }
+
+    @Bean
+    WalmartCutoffMapper walmartCutoffMapper(@Qualifier("brdSqlSessionTemplate") SqlSessionTemplate template) {
+        return template.getMapper(WalmartCutoffMapper.class);
     }
 }
