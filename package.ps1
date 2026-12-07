@@ -22,6 +22,12 @@ try {
     $env:JAVA_HOME = $javaHome
     $env:MAVEN_HOME = $mavenHome
     $env:PATH = "$javaHome\bin;$mavenHome\bin;$env:PATH"
+    $frontendDir = Join-Path $backendDir 'src\main\frontend'
+    Write-Host 'Building BRD frontend...'
+    Push-Location $frontendDir
+    try { & npm run build } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw "Frontend build failed with exit code $LASTEXITCODE" }
+
     Write-Host 'Building BRD frontend and backend...'
     Push-Location $backendDir
     try { & $maven "-Dmaven.repo.local=$mavenRepository" '-Premote-deploy' clean package '-DskipTests' } finally { Pop-Location }

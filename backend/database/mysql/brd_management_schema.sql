@@ -148,3 +148,39 @@ CREATE TABLE IF NOT EXISTS SPRING_SESSION_ATTRIBUTES (
  CONSTRAINT SPRING_SESSION_ATTRIBUTES_FK FOREIGN KEY (SESSION_PRIMARY_ID)
    REFERENCES SPRING_SESSION(PRIMARY_ID) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- AI 团队工作台的本地会话留档；当前不包含外部模型调用。
+CREATE TABLE IF NOT EXISTS ai_conversation (
+ id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ owner_user_id BIGINT NOT NULL,
+ role_id VARCHAR(24) NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_ai_conversation_user_role (owner_user_id, role_id),
+ CONSTRAINT fk_ai_conversation_user FOREIGN KEY (owner_user_id) REFERENCES app_user(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ai_message (
+ id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ conversation_id BIGINT NOT NULL,
+ speaker VARCHAR(16) NOT NULL,
+ body TEXT NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CONSTRAINT fk_ai_message_conversation FOREIGN KEY (conversation_id) REFERENCES ai_conversation(id) ON DELETE CASCADE,
+ INDEX idx_ai_message_conversation (conversation_id, id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS ai_task (
+ id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ owner_user_id BIGINT NOT NULL,
+ title VARCHAR(160) NOT NULL,
+ description TEXT NOT NULL,
+ assigned_role VARCHAR(24) NOT NULL,
+ priority VARCHAR(16) NOT NULL DEFAULT 'NORMAL',
+ acceptance_criteria TEXT NOT NULL,
+ status VARCHAR(24) NOT NULL DEFAULT 'PENDING_APPROVAL',
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ CONSTRAINT fk_ai_task_user FOREIGN KEY (owner_user_id) REFERENCES app_user(id),
+ INDEX idx_ai_task_owner_status (owner_user_id, status, updated_at)
+) ENGINE=InnoDB;

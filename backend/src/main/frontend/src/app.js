@@ -8,6 +8,8 @@ const root=document.querySelector('#app'),modal=document.querySelector('#modal')
 const roles={ADMIN:'管理员',UPLOADER:'上传者',READER:'阅读者'};
 const state={user:null,page:0,versionPage:0,search:'',view:'docs',doc:null,versions:[],users:[],load:0};
 let projects=[],taskRows=[],companies=[],spinTimer=null;
+let teamRole='lead',teamChats={},teamApiConfigured=false;
+const teamRoles=[{id:'lead',name:'林岚',title:'项目主管',tag:'TEAM LEAD',initial:'岚',tone:'blue',desc:'统一接收目标，拆解任务并向你汇报。'},{id:'product',name:'周予',title:'产品经理',tag:'PRODUCT',initial:'予',tone:'coral',desc:'梳理用户问题、范围和验收标准。'},{id:'architect',name:'顾行',title:'架构师',tag:'ARCHITECT',initial:'行',tone:'violet',desc:'结合现有代码评估方案与风险。'},{id:'frontend',name:'许知夏',title:'前端开发',tag:'FRONTEND',initial:'夏',tone:'orange',desc:'负责页面结构、视觉和交互实现。'},{id:'backend',name:'沈屿',title:'后端开发',tag:'BACKEND',initial:'屿',tone:'teal',desc:'负责服务端接口、数据与模型接入。'},{id:'qa',name:'唐果',title:'测试工程师',tag:'QUALITY',initial:'果',tone:'pink',desc:'制定验收场景，记录真实验证结果。'},{id:'ops',name:'陆川',title:'运维工程师',tag:'OPERATIONS',initial:'川',tone:'slate',desc:'关注运行配置、发布、监控和回退。'}];
 let noticeTimer;
 const button=(label,action,id='',cls='')=>`<button type="button" class="${cls}" data-action="${action}" data-id="${esc(id)}">${label}</button>`;
 const field=(label,name,value='',extra='')=>`<label>${label}<input name="${name}" value="${esc(value)}" ${extra}></label>`;
@@ -77,7 +79,46 @@ function drawProject(){if(!projects.length){toast('请先添加项目');return;}
 function renderShell(){
   const viewNames={docs:'文档库',reports:'生成报告',users:'账号管理',tasks:'任务配置'};
   root.innerHTML=`<div class="shell"><aside><div class="brand"><span class="logo">B</span> BRD 文件库</div><p class="nav-label">工作空间</p>${button('▤ &nbsp; 生成报告','reports','','nav '+(state.view==='reports'?'active':''))}${button('▤ &nbsp; 文档库','docs','','nav '+(state.view==='docs'?'active':''))}${state.user.role==='ADMIN'?button('⚙ &nbsp; 任务配置','tasks','','nav '+(state.view==='tasks'?'active':''))+button('♙ &nbsp; 账号管理','users','','nav '+(state.view==='users'?'active':'')):''}<div class="aside-note"><strong>版本不再混淆</strong><p>一个文档编号<br>完整版本历史<br>唯一当前使用版</p></div><div class="profile"><span class="avatar">${esc(state.user.display_name?.slice(0,1)||'U')}</span><div>${esc(state.user.display_name)}<small>${roles[state.user.role]}</small></div></div></aside><div class="workspace"><header><span>工作空间 <span class="muted"> / ${viewNames[state.view]||'文档库'}</span></span><div>${button('修改密码','password')}${button('退出','logout')}</div></header><main id="content"></main><footer>BRD 文件库 · 上传与版本管理</footer></div></div>`;
+  root.querySelector('.nav-label')?.insertAdjacentHTML('afterend','<button type="button" class="nav team-nav" data-action="team">✦ &nbsp; AI 项目团队</button>');
   if(state.user.must_change)document.querySelector('#content').innerHTML=`<section class="panel empty"><h2>请先修改临时密码</h2><p>设置至少 12 位的新密码，重新登录后即可使用系统功能。</p>${button('修改密码','password','','primary')}</section>`;
+}
+function teamStoreKey(){return 'brd-ai-team-chat-'+(state.user?.id||'user');}
+function readTeamChats(){try{teamChats=JSON.parse(localStorage.getItem(teamStoreKey())||'{}');}catch{teamChats={};}}
+async function teamTasksPage(){
+  state.view='team';renderShell();document.querySelector('.team-nav')?.classList.add('active');const heading=document.querySelector('.workspace header>span');if(heading)heading.innerHTML='工作空间 <span class="muted"> / 团队任务</span>';
+  const content=document.querySelector('#content');content.innerHTML='<p class="loading">正在加载团队任务…</p>';
+  try{
+    const rows=await api('/ai-team/tasks'),statusName={PENDING_APPROVAL:'待你审核',READY:'已批准 · 待处理',DECLINED:'已驳回'};
+    content.innerHTML='<div class="team-tasks-page"><button class="back" data-action="team">← 返回 AI 团队</button><div class="page-head"><div><p class="eyebrow">TEAM WORK QUEUE</p><h1>任务与审核</h1><p class="muted">AI 提议的任务先由你审核；批准只进入待处理队列，不会自动改动代码。</p></div><span class="demo-pill"><i></i> 人工把关开启</span></div><section class="panel team-task-compose"><h2>记录一个团队任务</h2><p>描述目标和验收条件，选择负责岗位。创建后进入待审核队列。</p><form data-form="team-task"><label>任务标题<input name="title" maxlength="160" required placeholder="例如：梳理 API 接入的配置项"></label><label>任务说明<textarea name="description" maxlength="4000" rows="3" placeholder="补充背景、范围和约束"></textarea></label><div class="grid-two"><label>负责人<select name="assignedRole">'+teamRoles.map(r=>'<option value="'+r.id+'">'+r.title+' · '+r.name+'</option>').join('')+'</select></label><label>优先级<select name="priority"><option value="NORMAL">普通</option><option value="HIGH">高</option><option value="LOW">低</option></select></label></div><label>验收条件<textarea name="acceptanceCriteria" maxlength="2000" rows="2" placeholder="如何判断任务完成？"></textarea></label><button class="primary" type="submit">提交审核</button></form></section><section class="team-task-list"><div class="roster-heading"><div><span>PROJECT QUEUE</span><h2>任务列表</h2></div><span class="roster-count">'+rows.length+'</span></div>'+(rows.length?rows.map(t=>'<article class="panel team-task-card"><div class="team-task-top"><span class="team-task-status '+t.status.toLowerCase()+'">'+statusName[t.status]+'</span><span class="task-priority">'+({HIGH:'高优先级',NORMAL:'普通',LOW:'低'})[t.priority]+'</span></div><h3>'+esc(t.title)+'</h3><p>'+esc(t.description||'暂无补充说明')+'</p><div class="team-task-meta"><span>负责人：'+esc((teamRoles.find(r=>r.id===t.assigned_role)||{}).title||t.assigned_role)+'</span><span>验收：'+esc(t.acceptance_criteria||'待补充')+'</span></div>'+(t.status==='PENDING_APPROVAL'?'<div class="team-task-actions"><button type="button" data-action="team-task-decision" data-id="'+t.id+'" data-approve="true" class="primary">批准为待办</button><button type="button" data-action="team-task-decision" data-id="'+t.id+'" data-approve="false">驳回</button></div>':'')+'</article>').join(''):'<div class="panel empty"><div class="empty-icon">✓</div><h2>还没有团队任务</h2><p>创建一项任务后，可在这里审核并追踪。</p></div>')+'</section></div>';
+  }catch(error){content.innerHTML='<section class="panel empty"><h2>任务暂不可用</h2><p>'+esc(error.message)+'</p></section>';}
+}
+function teamPage(role='lead'){teamRole=teamRoles.some(r=>r.id===role)?role:'lead';state.view='team';renderShell();document.querySelector('.team-nav')?.classList.add('active');const heading=document.querySelector('.workspace header>span');if(heading)heading.innerHTML='工作空间 <span class="muted"> / AI 项目团队</span>';renderTeam();loadTeamHistory(role);loadTeamApiStatus();}
+function renderTeam(){
+  const content=document.querySelector('#content');if(!content)return;readTeamChats();
+  const role=teamRoles.find(r=>r.id===teamRole)||teamRoles[0],messages=teamChats[teamRole]||[];
+  const roster=teamRoles.map(r=>'<button type="button" class="team-member '+(r.id===teamRole?'selected':'')+'" data-action="team-role" data-id="'+r.id+'" aria-current="'+(r.id===teamRole?'page':'false')+'"><span class="team-avatar '+r.tone+'">'+r.initial+'<i></i></span><span class="team-member-copy"><strong>'+r.name+'</strong><small>'+r.title+'</small></span><span class="team-status '+(r.id===teamRole?'active':'')+'">'+(r.id===teamRole?'可沟通':'团队成员')+'</span></button>').join('');
+  const conversation=messages.length?messages.map(m=>'<article class="team-message '+(m.speaker==='user'?'mine':'theirs')+'"><span class="message-by">'+(m.speaker==='user'?'我':role.name)+' · '+new Date(m.at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})+'</span><p>'+esc(m.text)+'</p></article>').join(''):'<div class="team-welcome"><div class="team-avatar '+role.tone+' large">'+role.initial+'<i></i></div><span class="team-welcome-kicker">'+role.tag+'</span><h2>你好，我是'+role.name+'。</h2><p>'+role.desc+'</p><small>这是沟通原型，当前使用演示回复，尚未连接 OpenAI API。</small></div>';
+  content.innerHTML='<div class="team-page"><section class="team-hero"><div><span class="team-eyebrow">BRD PROJECT STUDIO · AI TEAM</span><h1>让项目协作，<em>有方向也有回应。</em></h1><p>把目标交给主管；主管会分派给相关岗位评审，再向你汇总。也可直接找员工讨论。</p></div><div class="team-orbit" aria-hidden="true"><span class="orbit-ring"></span><span class="orbit-core">BRD</span><span class="orbit-label">YOUR AI TEAM</span><i class="orbit-dot one"></i><i class="orbit-dot two"></i><i class="orbit-dot three"></i></div><span class="team-hero-spark" aria-hidden="true">✦</span></section><div class="team-summary"><span><b>07</b> 位虚拟团队成员</span><span><b>01</b> 个统一汇报入口</span><span class="demo-pill"><i></i> 演示模式</span></div><div class="team-layout"><aside class="team-roster"><div class="roster-heading"><div><span>THE PEOPLE</span><h2>项目团队</h2></div><span class="roster-count">07</span></div>'+roster+'<div class="roster-foot"><span class="roster-foot-icon">✦</span><p>点选成员，<br>直接进入沟通。</p></div></aside><section class="team-chat"><header class="team-chat-head"><span class="team-avatar '+role.tone+'">'+role.initial+'<i></i></span><div><strong>'+role.name+'</strong><small>'+role.title+' · '+role.desc+'</small></div><span class="chat-mode">演示会话</span></header><div class="team-messages" id="team-messages">'+conversation+'</div><form class="team-composer" data-form="ai-chat"><label class="sr-only" for="team-message">发送给'+role.name+'的消息</label><textarea id="team-message" name="message" maxlength="4000" rows="2" placeholder="和'+role.name+'聊聊项目目标、问题或下一步…" required></textarea><div class="composer-foot"><span>Enter 发送 · Shift + Enter 换行</span><button type="submit" class="team-send">发送 <span>↗</span></button></div></form></section><aside class="team-context"><div class="context-project-mark">B</div><span class="context-label">CURRENT PROJECT</span><h2>BRD 管理系统</h2><p>围绕需求文档管理、版本追溯与团队协作持续迭代。</p><div class="context-divider"></div><span class="context-label">WORKING PRINCIPLES</span><ul><li><i>01</i> 先读当前项目文档</li><li><i>02</i> 重要方案由你确认</li><li><i>03</i> 真实验证后再报完成</li></ul><button type="button" class="task-center-link" data-action="team-tasks"><span class="task-link-icon">✓</span><span><strong>任务与审核</strong><small>查看提议并管理待办</small></span><span class="task-link-arrow">→</span></button><div class="context-api"><span class="api-state-dot"></span><div><strong>OpenAI API</strong><small>主管会协调相关岗位并汇报；无 API key 时为流程演示</small></div></div></aside></div></div>';
+  const list=content.querySelector('#team-messages');if(list)list.scrollTop=list.scrollHeight;
+}
+async function loadTeamApiStatus(){try{const s=await api('/ai-team/status');teamApiConfigured=!!s.configured;const provider=s.provider==='openrouter'?'OpenRouter':s.provider==='groq'?'Groq':s.provider==='openai'?'OpenAI':s.provider;const label=document.querySelector('.context-api small'),mode=document.querySelector('.chat-mode'),pill=document.querySelector('.demo-pill');if(label)label.textContent=teamApiConfigured?provider+' · '+esc(s.model):'未配置 AI API Key · 演示模式';if(mode)mode.textContent=teamApiConfigured?(teamRole==='lead'?'主管协作 · '+provider:provider+' 对话'):(teamRole==='lead'?'协作流程演示':'演示会话');if(pill)pill.innerHTML=teamApiConfigured?'<i></i> '+provider+' 已连接':'<i></i> 演示模式';}catch{teamApiConfigured=false;}}
+async function loadTeamHistory(roleId){try{const rows=await api('/ai-team/messages?roleId='+encodeURIComponent(roleId));if(rows.length){teamChats[roleId]=rows.map(m=>({speaker:m.speaker,text:m.text,at:m.created_at}));localStorage.setItem(teamStoreKey(),JSON.stringify(teamChats));if(state.view==='team'&&teamRole===roleId)renderTeam();}}catch(error){toast('会话暂时无法从服务器读取：'+error.message,true);}}
+async function persistTeamMessage(roleId,speaker,text){try{await api('/ai-team/messages','POST',{roleId,speaker,text});}catch(error){toast('消息仅保存在本机：'+error.message,true);}}
+function simulatedTeamReply(role,message){
+  if(role.id==='lead')return '主管协作流程演示（未连接 AI，以下不是实际岗位分析）\n\n产品经理 周予：待澄清目标与验收标准。\n架构师 顾行：待评估实现方案与风险。\n前端 / 后端：待按需求分工并交接。\n测试 唐果：待制定验收场景。\n\n项目主管 林岚：以上为流程占位。配置 AI API Key 后，主管会让相关岗位分别评审，再汇总真实模型回复。';
+  return '岗位沟通演示（未连接 AI）\n\n我的职责是'+role.desc+'配置 AI API Key 后可获得真实模型回复；当前不会调用模型或改动项目文件。';
+}
+async function sendTeamMessage(form,body){
+  const text=String(body.message||'').trim();if(!text)return;
+  const role=teamRoles.find(r=>r.id===teamRole)||teamRoles[0];readTeamChats();teamChats[role.id]=teamChats[role.id]||[];
+  const prior=teamChats[role.id].map(m=>({role:m.speaker==='user'?'user':'assistant',content:m.text})).slice(-20);
+  teamChats[role.id].push({speaker:'user',text,at:new Date().toISOString()});localStorage.setItem(teamStoreKey(),JSON.stringify(teamChats));renderTeam();await persistTeamMessage(role.id,'user',text);
+  let reply;
+  if(teamApiConfigured){
+    try{const path=role.id==='lead'?'/ai-team/collaborate':'/ai-team/chat';const payload=role.id==='lead'?{message:text,history:prior}:{roleId:role.id,message:text,history:prior};const result=await api(path,'POST',payload);reply=result.text;}
+    catch(error){reply='GPT 请求失败：'+error.message;}
+  }else{await new Promise(resolve=>setTimeout(resolve,400));reply=simulatedTeamReply(role,text);}
+  readTeamChats();teamChats[role.id]=teamChats[role.id]||[];teamChats[role.id].push({speaker:'assistant',text:reply,at:new Date().toISOString()});localStorage.setItem(teamStoreKey(),JSON.stringify(teamChats));await persistTeamMessage(role.id,'assistant',reply);if(state.view==='team'&&teamRole===role.id)renderTeam();
 }
 async function docs(reset=false){
   if(reset)state.page=0;state.view='docs';state.doc=null;renderShell();if(state.user.must_change)return;
@@ -148,6 +189,8 @@ async function pollUpload(id,f){
 }
 async function submit(f){
   const type=f.dataset.form,b=Object.fromEntries(new FormData(f));
+  if(type==='team-task'){await api('/ai-team/tasks','POST',{title:b.title.trim(),description:b.description.trim(),assignedRole:b.assignedRole,priority:b.priority,acceptanceCriteria:b.acceptanceCriteria.trim()});toast('任务已提交审核');await teamTasksPage();return;}
+  if(type==='ai-chat'){await sendTeamMessage(f,b);return;}
   if(type==='login'){state.user=await api('/auth/login','POST',b);await docs(true);return;}
   if(type==='project-add'){const saved=await api('/projects','POST',{name:b.name.trim()});toast('已添加「'+saved.name+'」');await projectPicker();return;}
   if(type==='search'){state.search=b.search.trim();await docs(true);return;}
@@ -170,6 +213,8 @@ async function submit(f){
 document.addEventListener('submit',async e=>{const f=e.target;if(!f.matches('[data-form]'))return;e.preventDefault();if(f.dataset.busy)return;f.dataset.busy='true';const controls=[...f.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);f.querySelector('.form-error')?.replaceChildren();
   try{await submit(f);}catch(err){const target=f.querySelector('.form-error');if(target)target.textContent=err.message;if(err.status===401||err.code==='PASSWORD_CHANGE_REQUIRED')failure(err);else if(!target)toast(err.message,true);if(f.dataset.job){const btn=f.querySelector('[type="submit"]');if(btn)btn.textContent='继续检查';}}finally{delete f.dataset.busy;controls.forEach(b=>b.disabled=false);}
 });
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&e.target.matches('#team-message')){e.preventDefault();e.target.form.requestSubmit();}});
+
 document.addEventListener('click',async e=>{
   const pickerAction=e.target.closest('[data-action]')?.dataset.action;
   if(pickerAction==='project-picker'){await projectPicker();return;}
@@ -187,6 +232,7 @@ document.addEventListener('click',async e=>{
     if(action==='close'){if(modal.querySelector('[data-busy]'))return;modal.close();return;}
     if(action==='password')return passwordDialog();
     if(action==='logout'){await api('/auth/logout','POST');state.load++;state.user=null;renderLogin();return;}
+    if(action==='team-tasks')return await teamTasksPage();if(action==='team-task-decision'){await api('/ai-team/tasks/'+id+'/decision','PATCH',{approve:b.dataset.approve==='true'});toast(b.dataset.approve==='true'?'任务已批准为待处理':'任务已驳回');return await teamTasksPage();}if(action==='team')return teamPage('lead');if(action==='team-role')return teamPage(id);
     if(action==='reports')return reports();if(action==='docs')return await docs(true);if(action==='refresh')return await docs();if(action==='users')return await users();if(action==='tasks')return await tasks();if(action==='tasks-refresh')return await tasks(document.querySelector('[name="companyId"]')?.value.trim()||'',document.querySelector('[name="reportFormatId"]')?.value.trim()||'');if(action==='new-task')return taskDialog();if(action==='edit-task')return taskDialog(id);if(action==='delete-task'){const t=taskRows.find(x=>same(x.id,id));if(!t||!confirm(`确定删除执行类“${t.class_name}”吗？`))return;await api('/tasks/'+id,'DELETE');toast('任务配置已删除');return await tasks(String(t.company_id),String(t.report_format_id));}
     if(action==='detail'||action==='refresh-detail')return await detail(id);
     if(action==='doc-prev'||action==='doc-next'){state.page+=action.endsWith('next')?1:-1;return await docs();}
@@ -202,4 +248,14 @@ document.addEventListener('click',async e=>{
 modal.addEventListener('cancel',e=>{if(modal.querySelector('[data-busy]'))e.preventDefault();});
 async function init(){try{state.user=await api('/auth/me');await docs(true);const saved=sessionStorage.getItem('brd-pending-upload');if(saved&&!state.user.must_change){const job=JSON.parse(saved);if(same(job.user,state.user.id)){openDialog('恢复上传状态','<div id="upload-status" role="status">检查上次上传任务…</div>','upload','继续检查');const f=modal.querySelector('form');f.dataset.job=job.id;f.requestSubmit();}}}catch(e){renderLogin();if(e.status!==401)toast('无法连接后端：'+e.message,true);}}
 init();
+
+
+
+
+
+
+
+
+
+
 

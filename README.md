@@ -46,6 +46,12 @@ java -jar target/brd-management-0.1.0.jar
 
 必须从同一个 backend 工作目录启动，才能使用同一份 `data` 文件数据库。首次创建空库前请设置至少 12 位的 `BRD_ADMIN_PASSWORD` 环境变量；已有账号不受该变量影响。首次登录需更改临时密码。默认配置里的旧示例密码不应作为部署密码。
 
+## AI 团队模型配置
+
+AI 团队默认通过 Groq Responses API 调用 `openai/gpt-oss-20b`。服务端设置 `GROQ_API_KEY` 后重启即可启用；默认配置为 `AI_PROVIDER=groq`、`AI_MODEL=openai/gpt-oss-20b`。密钥只放在服务器环境配置中，不提交到 Git 或 JAR。当前服务器的启动脚本读取 `/etc/brd-projects.env`。也可配置 `AI_PROVIDER=openrouter` 使用 OpenRouter，或 `AI_PROVIDER=openai` 使用 OpenAI。
+
+Groq 免费层有模型级请求速率与每日限额；升级至 Developer 层后会按 token 计费。主管协作会按参与岗位发起多次调用；部署前先检查 Groq 控制台中的账户限额。Groq Responses API 不支持 OpenAI 的 `store` 字段，因此网关会在 Groq 请求中省略它。
+
 ## 已实现
 
 文档列表、标题/项目/批次搜索、分页、新建文档、PDF/DOCX 上传、变更说明、版本历史、内容去重、下载、手动切换当前使用版（可回退）、操作记录、元数据编辑和管理员转交负责人。管理员可维护按公司、报告格式和执行顺序排列的任务配置；“生成报告”入口可查看 Walmart Canada 任务清单。
